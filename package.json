@@ -2,16 +2,16 @@
     "name": "auto-all-antigravity",
     "displayName": "auto-all-Antigravity",
     "description": "Unleash fully autonomous AI agents. Auto-accept file edits, terminal commands, and recovery prompts with zero interruptions.",
-    "version": "1.0.15",
-    "publisher": "ai-dev-2024",
+    "version": "1.0.16",
+    "publisher": "Jasonzld",
     "icon": "media/icon.png",
     "repository": {
         "type": "git",
-        "url": "https://github.com/ai-dev-2024/AUTO-ALL-AntiGravity"
+        "url": "https://github.com/Jasonzld/AUTO-ALL-AntiGravity"
     },
     "author": {
-        "name": "ai-dev-2024",
-        "url": "https://github.com/ai-dev-2024"
+        "name": "Jasonzld",
+        "url": "https://github.com/Jasonzld"
     },
     "categories": [
         "Machine Learning",

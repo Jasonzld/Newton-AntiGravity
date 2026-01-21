@@ -11,21 +11,13 @@
 </p>
 
 <p align="center">
-  <a href="https://open-vsx.org/extension/ai-dev-2024/auto-all-antigravity">
-    <img src="https://img.shields.io/open-vsx/v/ai-dev-2024/auto-all-antigravity?style=for-the-badge&logo=eclipse-ide&color=22c55e&label=Open%20VSX" alt="Open VSX Version" />
-  </a>
-  <a href="https://github.com/ai-dev-2024/AUTO-ALL-AntiGravity/blob/master/LICENSE">
+  <a href="https://github.com/Jasonzld/AUTO-ALL-AntiGravity/blob/master/LICENSE">
     <img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="License" />
-  </a>
-  <a href="https://ko-fi.com/ai_dev_2024">
-    <img src="https://img.shields.io/badge/Support-Ko--fi-ff5e5b?style=for-the-badge&logo=ko-fi" alt="Support on Ko-fi" />
   </a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/ai-dev-2024/AUTO-ALL-AntiGravity">GitHub</a> •
-  <a href="https://open-vsx.org/extension/ai-dev-2024/auto-all-antigravity">Open VSX</a> •
-  <a href="https://ko-fi.com/ai_dev_2024">☕ Support</a>
+  <a href="https://github.com/Jasonzld/AUTO-ALL-AntiGravity">GitHub</a>
 </p>
 
 ---
@@ -190,19 +182,16 @@ Maintainers can use the `/release` workflow to automate the entire process—ver
 
 ---
 
-## 🤝 Support the Project
-
-This is a **free, open-source project**. If it saves you time, consider supporting development:
-
-<a href="https://ko-fi.com/ai_dev_2024">
-  <img src="https://storage.ko-fi.com/cdn/kofi2.png?v=3" alt="Buy Me a Coffee" height="40">
-</a>
-
----
-
 ## 🙏 Acknowledgements
 
-This project is a refined fork of [auto-accept-agent](https://github.com/Munkhin/auto-accept-agent) by **MunKhin**. Full credit to the original author for the foundational work.
+This project is a fork of [auto-all-Antigravity](https://github.com/ai-dev-2024/AUTO-ALL-AntiGravity) by **ai-dev-2024**, which is itself based on [auto-accept-agent](https://github.com/Munkhin/auto-accept-agent) by **MunKhin**.
+
+### 🔧 Fixes in this Fork
+
+- **Input Protection**: Fixed an issue where auto-clicking would interfere with user input in chat boxes. Added `isUserTyping()` detection to skip auto-clicking when the user is actively typing in any input field, textarea, contenteditable element, Monaco editor, or chat input box.
+- **Multi-Tab Mode Stability**: Improved Multi-Tab mode behavior to avoid disrupting user workflow.
+
+Full credit to the original authors for the foundational work.
 
 ---
 

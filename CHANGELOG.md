@@ -2,6 +2,23 @@
 
 All notable changes to **auto-all-Antigravity** will be documented in this file.
 
+## [1.0.16] - 2026-01-21 (Jasonzld Fork)
+
+### Fixed
+- **Input Protection**: Fixed critical bug where auto-clicking would interfere with user input in chat boxes. When users pressed Enter after typing, the text would disappear but not submit to the AI agent.
+- Added `isUserTyping()` detection function that checks if the user is actively typing in:
+  - Input fields and textareas
+  - Contenteditable elements
+  - Monaco editor
+  - Chat input boxes (ProseMirror, etc.)
+- Auto-clicking is now skipped when any input element has focus, preventing workflow disruption.
+
+### Changed
+- Updated author information to Jasonzld (fork maintainer)
+- Updated repository links to point to forked repository
+
+---
+
 ## [1.0.15] - 2026-01-15
 
 ### Fixed

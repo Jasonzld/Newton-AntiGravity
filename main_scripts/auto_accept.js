@@ -98,7 +98,57 @@ function isElementClickable(el) {
 }
 
 
+// Check if user is currently typing in an input field
+function isUserTyping() {
+    const docs = utils.getDocuments();
+    for (const doc of docs) {
+        try {
+            const activeEl = doc.activeElement;
+            if (!activeEl) continue;
+
+            // Check if focus is on input/textarea/contenteditable
+            const tagName = activeEl.tagName?.toLowerCase();
+            if (tagName === 'input' || tagName === 'textarea') {
+                console.log('[autoAccept] User is typing in input/textarea, skipping click');
+                return true;
+            }
+
+            if (activeEl.isContentEditable || activeEl.getAttribute('contenteditable') === 'true') {
+                console.log('[autoAccept] User is typing in contenteditable, skipping click');
+                return true;
+            }
+
+            // Check for Monaco editor or similar code editors
+            if (activeEl.classList?.contains('inputarea') ||
+                activeEl.closest('.monaco-editor') ||
+                activeEl.closest('[class*="input"]') ||
+                activeEl.closest('[class*="editor"]')) {
+                console.log('[autoAccept] User is typing in editor, skipping click');
+                return true;
+            }
+
+            // Check for chat input boxes (Antigravity specific)
+            if (activeEl.closest('[class*="chat-input"]') ||
+                activeEl.closest('[class*="message-input"]') ||
+                activeEl.closest('.ProseMirror') ||
+                activeEl.closest('[data-placeholder]')) {
+                console.log('[autoAccept] User is typing in chat input, skipping click');
+                return true;
+            }
+        } catch (e) {
+            // Ignore cross-origin iframe errors
+        }
+    }
+    return false;
+}
+
+
 export function click(targetSelectors, panelSelector) {
+    // Skip clicking if user is currently typing
+    if (isUserTyping()) {
+        return;
+    }
+
     focusOnPanel(panelSelector) // focus on the panel
     const targets = Array.isArray(targetSelectors) ? targetSelectors : [targetSelectors]
     const docs = getDocuments();
