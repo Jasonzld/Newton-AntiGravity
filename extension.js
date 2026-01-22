@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const path = require('path');
+const { CONFIG, getConfig } = require('./main_scripts/config');
 
 let SettingsPanel = null;
 function getSettingsPanel() {
@@ -13,21 +14,24 @@ function getSettingsPanel() {
     return SettingsPanel;
 }
 
+// 使用配置模块
+const config = getConfig();
+
 const GLOBAL_STATE_KEY = 'auto-all-enabled-global';
 const PRO_STATE_KEY = 'auto-all-isPro';
 const FREQ_STATE_KEY = 'auto-all-frequency';
 const BANNED_COMMANDS_KEY = 'auto-all-banned-commands';
 const ROI_STATS_KEY = 'auto-all-roi-stats';
-const SECONDS_PER_CLICK = 5;
+const SECONDS_PER_CLICK = config.stats.secondsPerClick;
 
 const LOCK_KEY = 'auto-all-instance-lock';
 const HEARTBEAT_KEY = 'auto-all-instance-heartbeat';
-const INSTANCE_ID = Math.random().toString(36).substring(7);
+const INSTANCE_ID = `${Date.now()}-${Math.random().toString(36).substring(7)}`;
 
 let isEnabled = false;
 let isPro = false;
 let isLockedOut = false;
-let pollFrequency = 2000;
+let pollFrequency = config.polling.defaultInterval;
 let bannedCommands = [];
 
 let backgroundModeEnabled = false;
@@ -37,6 +41,7 @@ const VERSION_7_0_KEY = 'auto-all-version-7.0-notification-shown';
 
 let pollTimer;
 let statsCollectionTimer;
+let heartbeatTimer;
 let statusBarItem;
 let outputChannel;
 let currentIDE = 'unknown';
@@ -48,17 +53,104 @@ let relauncher;
 // CDP health tracking for auto-recovery
 let hadCDPConnection = false;
 let lastRelaunchPromptTime = 0;
-const RELAUNCH_PROMPT_COOLDOWN = 60000; // 1 minute cooldown
+const RELAUNCH_PROMPT_COOLDOWN = config.relaunch.promptCooldown;
 
-function log(message) {
+/**
+ * 统一日志函数
+ */
+function log(message, level = 'info') {
     try {
         const timestamp = new Date().toISOString().split('T')[1].split('.')[0];
-        const logLine = `[${timestamp}] ${message}`;
-        console.log(logLine);
+        const logLine = `[${timestamp}] [${level.toUpperCase()}] ${message}`;
+
+        if (config.logging.enabled) {
+            console.log(logLine);
+        }
+
+        if (outputChannel && config.logging.verbose) {
+            outputChannel.appendLine(logLine);
+        }
     } catch (e) {
         console.error('Logging failed:', e);
     }
 }
+
+/**
+ * 改进的实例锁管理器
+ */
+class InstanceLockManager {
+    constructor(context, instanceId) {
+        this.context = context;
+        this.instanceId = instanceId;
+        this.heartbeatTimer = null;
+        this.lockAcquired = false;
+    }
+
+    async acquireLock() {
+        const lockKey = `${currentIDE.toLowerCase()}-instance-lock`;
+        const heartbeatKey = `${lockKey}-heartbeat`;
+
+        const currentLock = this.context.globalState.get(lockKey);
+        const lastHeartbeat = this.context.globalState.get(heartbeatKey, 0);
+        const now = Date.now();
+
+        // 检查现有锁是否过期
+        if (currentLock && currentLock !== this.instanceId) {
+            if (now - lastHeartbeat < config.lock.staleTimeout) {
+                log(`Lock held by ${currentLock}, waiting...`, 'debug');
+                return false;
+            }
+            log(`Stale lock detected from ${currentLock}, taking over`, 'warn');
+        }
+
+        // 获取锁
+        await this.context.globalState.update(lockKey, this.instanceId);
+        await this.context.globalState.update(heartbeatKey, now);
+        this.lockAcquired = true;
+
+        // 启动心跳
+        this._startHeartbeat(lockKey, heartbeatKey);
+
+        log(`Lock acquired: ${this.instanceId}`, 'debug');
+        return true;
+    }
+
+    _startHeartbeat(lockKey, heartbeatKey) {
+        if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+        }
+
+        this.heartbeatTimer = setInterval(async () => {
+            if (this.lockAcquired) {
+                await this.context.globalState.update(heartbeatKey, Date.now());
+            }
+        }, config.lock.heartbeatInterval);
+    }
+
+    async releaseLock() {
+        if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+        }
+
+        if (this.lockAcquired) {
+            const lockKey = `${currentIDE.toLowerCase()}-instance-lock`;
+            const currentLock = this.context.globalState.get(lockKey);
+
+            if (currentLock === this.instanceId) {
+                await this.context.globalState.update(lockKey, null);
+                log(`Lock released: ${this.instanceId}`, 'debug');
+            }
+            this.lockAcquired = false;
+        }
+    }
+
+    isLockHolder() {
+        return this.lockAcquired;
+    }
+}
+
+let lockManager = null;
 
 function detectIDE() {
     const appName = vscode.env.appName || '';
@@ -69,17 +161,17 @@ function detectIDE() {
 
 async function activate(context) {
     globalContext = context;
-    console.log('auto-all-Antigravity: Activator called.');
+    console.log('Newton-AntiGravity: Activator called.');
 
     try {
         statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
         statusBarItem.command = 'auto-all.cycleState';
         statusBarItem.text = '$(sync~spin)';
-        statusBarItem.tooltip = 'auto-all-Antigravity: Loading...';
+        statusBarItem.tooltip = 'Newton-AntiGravity: Loading...';
         context.subscriptions.push(statusBarItem);
         statusBarItem.show();
 
-        console.log('auto-all-Antigravity: Status bar items created and shown.');
+        console.log('Newton-AntiGravity: Status bar items created and shown.');
     } catch (sbError) {
         console.error('CRITICAL: Failed to create status bar items:', sbError);
     }
@@ -115,11 +207,11 @@ async function activate(context) {
 
         currentIDE = detectIDE();
 
-        outputChannel = vscode.window.createOutputChannel('auto-all-Antigravity');
+        outputChannel = vscode.window.createOutputChannel('Newton-AntiGravity');
         context.subscriptions.push(outputChannel);
 
-        log(`auto-all-Antigravity: Activating...`);
-        log(`auto-all-Antigravity: Detected environment: ${currentIDE.toUpperCase()}`);
+        log(`Newton-AntiGravity: Activating...`);
+        log(`Newton-AntiGravity: Detected environment: ${currentIDE.toUpperCase()}`);
 
         vscode.window.onDidChangeWindowState(async (e) => {
 
@@ -138,7 +230,8 @@ async function activate(context) {
             const { CDPHandler } = require('./main_scripts/cdp-handler');
             const { Relauncher, BASE_CDP_PORT } = require('./main_scripts/relauncher');
 
-            cdpHandler = new CDPHandler(BASE_CDP_PORT, BASE_CDP_PORT + 10, log);
+            // 使用配置模块的端口范围
+            cdpHandler = new CDPHandler(config.cdp.startPort, config.cdp.endPort, log);
             if (cdpHandler.setProStatus) {
                 cdpHandler.setProStatus(isPro);
             }
@@ -155,7 +248,7 @@ async function activate(context) {
             log(`CDP handlers initialized for ${currentIDE}.`);
         } catch (err) {
             log(`Failed to initialize CDP handlers: ${err.message}`);
-            vscode.window.showErrorMessage(`auto-all-Antigravity Error: ${err.message}`);
+            vscode.window.showErrorMessage(`Newton-AntiGravity Error: ${err.message}`);
         }
 
         updateStatusBar();
@@ -199,11 +292,11 @@ async function activate(context) {
 
         showVersionNotification(context);
 
-        log('auto-all-Antigravity: Activation complete');
+        log('Newton-AntiGravity: Activation complete');
     } catch (error) {
         console.error('ACTIVATION CRITICAL FAILURE:', error);
         log(`ACTIVATION CRITICAL FAILURE: ${error.message}`);
-        vscode.window.showErrorMessage(`auto-all-Antigravity failed to activate: ${error.message}`);
+        vscode.window.showErrorMessage(`Newton-AntiGravity failed to activate: ${error.message}`);
     }
 }
 
@@ -229,7 +322,7 @@ async function ensureCDPOrPrompt(showPrompt = false) {
 }
 
 async function checkEnvironmentAndStart() {
-    log('Initializing auto-all-Antigravity environment...');
+    log('Newton-AntiGravity: Initializing environment...');
 
     // Always check CDP availability on startup (even if disabled)
     const cdpAvailable = cdpHandler ? await cdpHandler.isCDPAvailable() : false;
@@ -238,7 +331,7 @@ async function checkEnvironmentAndStart() {
     if (!cdpAvailable && relauncher) {
         // Auto-relaunch with CDP enabled (no prompts needed)
         log('CDP not available. Auto-relaunching with CDP enabled...');
-        vscode.window.showInformationMessage('⚡ auto-all-Antigravity: Setting up CDP, restarting...');
+        vscode.window.showInformationMessage('⚡ Newton-AntiGravity: Setting up CDP, restarting...');
 
         const result = await relauncher.relaunchWithCDP();
         if (result.success && result.action === 'relaunched') {
@@ -273,13 +366,13 @@ async function handleToggle(context) {
         updateStatusBar();
 
         if (isEnabled) {
-            log('auto-all-Antigravity: Enabled');
+            log('Newton-AntiGravity: Enabled');
 
             ensureCDPOrPrompt(true).then(() => startPolling());
             startStatsCollection(context);
             incrementSessionCount(context);
         } else {
-            log('auto-all-Antigravity: Disabled');
+            log('Newton-AntiGravity: Disabled');
 
             if (cdpHandler) {
                 cdpHandler.getSessionSummary()
@@ -487,31 +580,38 @@ async function syncSessions() {
 
 async function startPolling() {
     if (pollTimer) clearInterval(pollTimer);
-    log('auto-all-Antigravity: Monitoring session...');
+    log('Newton-AntiGravity: Monitoring session...');
 
-    await syncSessions();
+    // 初始化锁管理器（如果尚未初始化）
+    if (!lockManager) {
+        lockManager = new InstanceLockManager(globalContext, INSTANCE_ID);
+    }
+
+    // 尝试获取锁
+    const hasLock = await lockManager.acquireLock();
+    if (!hasLock) {
+        log('CDP Control: Another instance holds the lock. Entering standby mode.');
+        isLockedOut = true;
+        updateStatusBar();
+    } else {
+        isLockedOut = false;
+        await syncSessions();
+    }
 
     pollTimer = setInterval(async () => {
         if (!isEnabled) return;
 
-        const lockKey = `${currentIDE.toLowerCase()}-instance-lock`;
-        const activeInstance = globalContext.globalState.get(lockKey);
-        const myId = globalContext.extension.id;
+        // 使用 InstanceLockManager 进行锁检查
+        const hasLock = await lockManager.acquireLock();
 
-        if (activeInstance && activeInstance !== myId) {
-            const lastPing = globalContext.globalState.get(`${lockKey}-ping`);
-            if (lastPing && (Date.now() - lastPing) < 15000) {
-                if (!isLockedOut) {
-                    log(`CDP Control: Locked by another instance (${activeInstance}). Standby mode.`);
-                    isLockedOut = true;
-                    updateStatusBar();
-                }
-                return;
+        if (!hasLock) {
+            if (!isLockedOut) {
+                log(`CDP Control: Lock held by another instance. Standby mode.`);
+                isLockedOut = true;
+                updateStatusBar();
             }
+            return;
         }
-
-        globalContext.globalState.update(lockKey, myId);
-        globalContext.globalState.update(`${lockKey}-ping`, Date.now());
 
         if (isLockedOut) {
             log('CDP Control: Lock acquired. Resuming control.');
@@ -520,7 +620,7 @@ async function startPolling() {
         }
 
         await syncSessions();
-    }, 5000);
+    }, config.polling.syncInterval);
 }
 
 async function stopPolling() {
@@ -533,7 +633,7 @@ async function stopPolling() {
         statsCollectionTimer = null;
     }
     if (cdpHandler) await cdpHandler.stop();
-    log('auto-all-Antigravity: Polling stopped');
+    log('Newton-AntiGravity: Polling stopped');
 }
 
 function getWeekStart() {
@@ -581,7 +681,7 @@ async function showWeeklySummaryNotification(context, lastWeekStats) {
         timeStr = `${timeSavedMinutes} minutes`;
     }
 
-    const message = `📊 Last week, auto-all-Antigravity saved you ${timeStr} by auto-clicking ${lastWeekStats.clicksThisWeek} buttons!`;
+    const message = `📊 Last week, Newton-AntiGravity saved you ${timeStr} by auto-clicking ${lastWeekStats.clicksThisWeek} buttons!`;
 
     let detail = '';
     if (lastWeekStats.sessionsThisWeek > 0) {
@@ -628,7 +728,7 @@ async function showSessionSummaryNotification(context, summary) {
     const message = lines.join('\n');
 
     vscode.window.showInformationMessage(
-        `🤖 auto-all-Antigravity: ${summary.clicks} actions handled this session`,
+        `🤖 Newton-AntiGravity: ${summary.clicks} actions handled this session`,
         { detail: message },
         'View Stats'
     ).then(choice => {
@@ -647,7 +747,7 @@ async function showAwayActionsNotification(context, actionsCount) {
     }
     log(`[Notification] Showing away actions notification for ${actionsCount} actions`);
 
-    const message = `🚀 auto-all-Antigravity handled ${actionsCount} action${actionsCount > 1 ? 's' : ''} while you were away.`;
+    const message = `🚀 Newton-AntiGravity handled ${actionsCount} action${actionsCount > 1 ? 's' : ''} while you were away.`;
     const detail = `Agents stayed autonomous while you focused elsewhere.`;
 
     vscode.window.showInformationMessage(
@@ -676,7 +776,7 @@ async function showBackgroundModeUpsell(context) {
     await context.globalState.update(UPSELL_COOLDOWN_KEY, now);
 
     const choice = await vscode.window.showInformationMessage(
-        `💡 auto-all-Antigravity could've handled this tab switch automatically.`,
+        `💡 Newton-AntiGravity could've handled this tab switch automatically.`,
         { detail: 'Enable Background Mode to keep all your agents moving in parallel—no manual tab switching needed.' },
         'Enable Background Mode',
         'Not Now'
@@ -727,7 +827,7 @@ async function collectAndSaveStats(context) {
             log(`ROI Stats collected: +${browserStats.clicks} clicks, +${browserStats.blocked} blocked (Total: ${currentStats.clicksThisWeek} clicks, ${currentStats.blockedThisWeek} blocked)`);
         }
     } catch (e) {
-
+        log(`Error collecting stats: ${e.message}`, 'debug');
     }
 }
 
@@ -758,7 +858,7 @@ function updateStatusBar() {
     const createTooltip = (state, action) => {
         const md = new vscode.MarkdownString();
         md.isTrusted = true;
-        md.appendMarkdown(`**auto-all-Antigravity:** ${state}\n\n`);
+        md.appendMarkdown(`**Newton-AntiGravity:** ${state}\n\n`);
         md.appendMarkdown(`→ ${action}\n\n`);
         md.appendMarkdown(`[⚙️ Open Settings](command:auto-all.openSettings)`);
         return md;
@@ -776,33 +876,13 @@ function updateStatusBar() {
     }
 }
 
-async function checkInstanceLock() {
-    if (isPro) return true;
-    if (!globalContext) return true;
-
-    const lockId = globalContext.globalState.get(LOCK_KEY);
-    const lastHeartbeat = globalContext.globalState.get(HEARTBEAT_KEY, 0);
-    const now = Date.now();
-
-    if (!lockId || (now - lastHeartbeat > 10000)) {
-        await globalContext.globalState.update(LOCK_KEY, INSTANCE_ID);
-        await globalContext.globalState.update(HEARTBEAT_KEY, now);
-        return true;
-    }
-
-    if (lockId === INSTANCE_ID) {
-        await globalContext.globalState.update(HEARTBEAT_KEY, now);
-        return true;
-    }
-
-    return false;
-}
+// [已删除] checkInstanceLock() 函数 - 已被 InstanceLockManager 类替代
 
 async function showVersionNotification(context) {
     const hasShown = context.globalState.get(VERSION_7_0_KEY, false);
     if (hasShown) return;
 
-    const title = "🚀 Welcome to AUTO ALL AntiGravity!";
+    const title = "🚀 Welcome to Newton-AntiGravity v2.0!";
     const body = `All Pro Features Unlocked. Free Forever.
 
 ✅ Multi-Tab Mode — Run multiple conversations in parallel, auto-alls in all tabs.
@@ -813,7 +893,11 @@ async function showVersionNotification(context) {
 
 📊 Session Insights — Track auto-alls, time saved, and blocked commands.
 
-☕ Support development: ko-fi.com/ai_dev_2024`;
+🔄 CDP Auto-Reconnection — Automatic recovery with exponential backoff.
+
+⚡ Parallel Port Scanning — Fast CDP discovery with concurrent scanning.
+
+Based on AUTO-ALL-AntiGravity by ai-dev-2024 and auto-accept-agent by MunKhin.`;
     const btnDashboard = "View Dashboard";
     const btnGotIt = "Let's Go!";
 

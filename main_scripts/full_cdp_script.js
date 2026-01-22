@@ -1,19 +1,112 @@
+/**
+ * AUTO-ALL-AntiGravity 浏览器端注入脚本
+ * 修复版本：选择器降级策略、按钮识别增强、竞态修复
+ */
 
 (function () {
     "use strict";
 
     if (typeof window === 'undefined') return;
 
-    const Analytics = (function () {
+    // 防止重复注入
+    if (window.__autoAllInjected) {
+        console.log('[autoAll] Already injected, skipping');
+        return;
+    }
+    window.__autoAllInjected = true;
 
+    // ==================== 配置 ====================
+    const CONFIG = {
+        click: {
+            verifyTimeout: 500,
+            debounceMs: 100,
+            maxClicksPerCycle: 10,
+            cooldownAfterClick: 200
+        },
+        polling: {
+            defaultInterval: 1000,
+            backgroundLoopDelay: 3000,
+            tabSwitchDelay: 2000
+        },
+        button: {
+            minWidth: 30,
+            maxWidth: 400,
+            minHeight: 20,
+            maxHeight: 100,
+            maxTextLength: 50
+        }
+    };
+
+    // ==================== 选择器策略 ====================
+    const SELECTOR_STRATEGIES = {
+        cursor: {
+            acceptButtons: [
+                'button[data-testid="accept-button"]',
+                'button[aria-label*="Accept"]',
+                'button[aria-label*="accept"]',
+                'button.accept-button',
+                'button[class*="accept"]',
+                '[class*="anysphere"] button',
+                'button',
+                '[role="button"]',
+                '[class*="button"]'
+            ],
+            tabs: [
+                '#workbench\\.parts\\.auxiliarybar ul[role="tablist"] li[role="tab"]',
+                '.monaco-pane-view .monaco-list-row[role="listitem"]',
+                'div[role="tablist"] div[role="tab"]',
+                '.chat-session-item',
+                '[class*="tab-item"]',
+                '[class*="conversation-item"]'
+            ],
+            panel: [
+                '#workbench\\.parts\\.auxiliarybar',
+                '[class*="auxiliary-bar"]',
+                '.monaco-workbench .auxiliarybar'
+            ]
+        },
+        antigravity: {
+            acceptButtons: [
+                '.bg-ide-button-background',
+                'button[data-action="accept"]',
+                '[class*="accept-btn"]',
+                'button[class*="bg-ide"]',
+                '[class*="action-button"]',
+                'button',
+                '[role="button"]'
+            ],
+            tabs: [
+                'button.grow',
+                '[class*="conversation-tab"]',
+                '[class*="chat-tab"]',
+                '[role="tab"]'
+            ],
+            panel: [
+                '#antigravity\\.agentPanel',
+                '[class*="agent-panel"]',
+                '[class*="chat-panel"]'
+            ]
+        }
+    };
+
+    // 按钮匹配模式
+    const BUTTON_PATTERNS = {
+        accept: ['accept', 'run', 'execute', 'apply', 'confirm', 'allow', 'retry', 'continue', 'proceed', 'yes', 'ok'],
+        reject: ['skip', 'reject', 'cancel', 'close', 'refine', 'no', 'deny', 'abort', 'stop', 'dismiss', 'ignore'],
+        command: ['run command', 'execute', 'run', 'terminal']
+    };
+
+    // 上下文验证
+    const CONTEXT_VALIDATORS = {
+        validParentPatterns: ['chat', 'message', 'response', 'action', 'prompt', 'dialog', 'modal', 'toolbar', 'agent'],
+        invalidParentPatterns: ['header', 'nav', 'menu', 'setting', 'config', 'preference', 'footer', 'sidebar-header'],
+        maxParentDepth: 10
+    };
+
+    // ==================== 统计模块 ====================
+    const Analytics = (function () {
         const TERMINAL_KEYWORDS = ['run', 'execute', 'command', 'terminal'];
         const SECONDS_PER_CLICK = 5;
-        const TIME_VARIANCE = 0.2;
-
-        const ActionType = {
-            FILE_EDIT: 'file_edit',
-            TERMINAL_COMMAND: 'terminal_command'
-        };
 
         function createDefaultStats() {
             return {
@@ -23,9 +116,7 @@
                 fileEditsThisSession: 0,
                 terminalCommandsThisSession: 0,
                 actionsWhileAway: 0,
-                isWindowFocused: true,
-                lastConversationUrl: null,
-                lastConversationStats: null
+                isWindowFocused: true
             };
         }
 
@@ -40,9 +131,9 @@
         function categorizeClick(buttonText) {
             const text = (buttonText || '').toLowerCase();
             for (const keyword of TERMINAL_KEYWORDS) {
-                if (text.includes(keyword)) return ActionType.TERMINAL_COMMAND;
+                if (text.includes(keyword)) return 'terminal_command';
             }
-            return ActionType.FILE_EDIT;
+            return 'file_edit';
         }
 
         function trackClick(buttonText, log) {
@@ -51,22 +142,18 @@
             log(`[Stats] Click tracked. Total: ${stats.clicksThisSession}`);
 
             const category = categorizeClick(buttonText);
-            if (category === ActionType.TERMINAL_COMMAND) {
+            if (category === 'terminal_command') {
                 stats.terminalCommandsThisSession++;
-                log(`[Stats] Terminal command. Total: ${stats.terminalCommandsThisSession}`);
             } else {
                 stats.fileEditsThisSession++;
-                log(`[Stats] File edit. Total: ${stats.fileEditsThisSession}`);
             }
 
-            let isAway = false;
             if (!stats.isWindowFocused) {
                 stats.actionsWhileAway++;
-                isAway = true;
                 log(`[Stats] Away action. Total away: ${stats.actionsWhileAway}`);
             }
 
-            return { category, isAway, totalClicks: stats.clicksThisSession };
+            return { category, totalClicks: stats.clicksThisSession };
         }
 
         function trackBlocked(log) {
@@ -93,8 +180,8 @@
             const stats = getStats();
             const clicks = stats.clicksThisSession || 0;
             const baseSecs = clicks * SECONDS_PER_CLICK;
-            const minMins = Math.max(1, Math.floor((baseSecs * (1 - TIME_VARIANCE)) / 60));
-            const maxMins = Math.ceil((baseSecs * (1 + TIME_VARIANCE)) / 60);
+            const minMins = Math.max(1, Math.floor((baseSecs * 0.8) / 60));
+            const maxMins = Math.ceil((baseSecs * 1.2) / 60);
 
             return {
                 clicks,
@@ -113,17 +200,11 @@
             return count;
         }
 
-        function isUserAway() {
-            return !getStats().isWindowFocused;
-        }
-
-        function initializeFocusState(log) {
+        function setFocusState(isFocused, log) {
             const state = window.__autoAllState;
-            if (state && state.stats) {
-
-                state.stats.isWindowFocused = true;
-                log('[Focus] Initialized (awaiting extension sync)');
-            }
+            if (!state || !state.stats) return;
+            state.stats.isWindowFocused = isFocused;
+            if (log) log(`[Focus] State: focused=${isFocused}`);
         }
 
         function initialize(log) {
@@ -134,24 +215,16 @@
                     completionStatus: {},
                     sessionID: 0,
                     currentMode: null,
-                    startTimes: {},
                     bannedCommands: [],
                     isPro: false,
-                    stats: createDefaultStats()
+                    stats: createDefaultStats(),
+                    lastClickTime: 0,
+                    clickedElements: new WeakSet()
                 };
                 log('[Analytics] State initialized');
             } else if (!window.__autoAllState.stats) {
                 window.__autoAllState.stats = createDefaultStats();
-                log('[Analytics] Stats added to existing state');
-            } else {
-                const s = window.__autoAllState.stats;
-                if (s.actionsWhileAway === undefined) s.actionsWhileAway = 0;
-                if (s.isWindowFocused === undefined) s.isWindowFocused = true;
-                if (s.fileEditsThisSession === undefined) s.fileEditsThisSession = 0;
-                if (s.terminalCommandsThisSession === undefined) s.terminalCommandsThisSession = 0;
             }
-
-            initializeFocusState(log);
 
             if (!window.__autoAllState.stats.sessionStartTime) {
                 window.__autoAllState.stats.sessionStartTime = Date.now();
@@ -160,40 +233,26 @@
             log('[Analytics] Initialized');
         }
 
-        function setFocusState(isFocused, log) {
-            const state = window.__autoAllState;
-            if (!state || !state.stats) return;
-
-            const wasAway = !state.stats.isWindowFocused;
-            state.stats.isWindowFocused = isFocused;
-
-            if (log) {
-                log(`[Focus] Extension sync: focused=${isFocused}, wasAway=${wasAway}`);
-            }
-        }
-
         return {
             initialize,
             trackClick,
             trackBlocked,
-            categorizeClick,
-            ActionType,
             collectROI,
             getSessionSummary,
             consumeAwayActions,
-            isUserAway,
             getStats,
             setFocusState
         };
     })();
 
-    const log = (msg, isSuccess = false) => {
-
+    // ==================== 日志 ====================
+    const log = (msg) => {
         console.log(`[autoAll] ${msg}`);
     };
 
     Analytics.initialize(log);
 
+    // ==================== 定时器 Worker ====================
     const timerWorkerCode = `
         self.onmessage = function(e) {
             setTimeout(function() {
@@ -217,13 +276,12 @@
                         cb();
                     }
                 };
-                timerWorker.onerror = function (err) {
+                timerWorker.onerror = function () {
                     log('[Timer] Worker error, falling back to setTimeout');
                     timerWorker = null;
                 };
-                log('[Timer] Web Worker initialized for background operation');
             } catch (err) {
-                log('[Timer] Web Worker not available, using setTimeout fallback');
+                log('[Timer] Web Worker not available');
             }
         }
         return timerWorker;
@@ -237,12 +295,12 @@
                 timerCallbacks.set(id, resolve);
                 worker.postMessage({ id: id, ms: ms });
             } else {
-
                 setTimeout(resolve, ms);
             }
         });
     }
 
+    // ==================== DOM 工具 ====================
     const getDocuments = (root = document) => {
         let docs = [root];
         try {
@@ -263,6 +321,23 @@
             try { results.push(...Array.from(doc.querySelectorAll(selector))); } catch (e) { }
         });
         return results;
+    };
+
+    /**
+     * 使用降级策略查询元素
+     */
+    const queryWithFallback = (selectors) => {
+        for (const selector of selectors) {
+            try {
+                const elements = queryAll(selector);
+                if (elements.length > 0) {
+                    return { elements, selector, success: true };
+                }
+            } catch (e) {
+                // 选择器语法错误，跳过
+            }
+        }
+        return { elements: [], selector: null, success: false };
     };
 
     const stripTimeSuffix = (text) => {
@@ -287,7 +362,7 @@
         const tabNames = deduplicateNames(rawNames);
 
         if (JSON.stringify(window.__autoAllState.tabNames) !== JSON.stringify(tabNames)) {
-            log(`updateTabNames: Detected ${tabNames.length} tabs: ${tabNames.join(', ')}`);
+            log(`updateTabNames: Detected ${tabNames.length} tabs`);
             window.__autoAllState.tabNames = tabNames;
         }
     };
@@ -301,6 +376,7 @@
         }
     };
 
+    // ==================== Overlay 管理 ====================
     const OVERLAY_ID = '__autoAllBgOverlay';
     const STYLE_ID = '__autoAllBgStyles';
     const STYLES = `
@@ -312,18 +388,11 @@
         .aab-progress-fill { height: 100%; width: 20%; background: #6b7280; transition: width 0.3s, background 0.3s; }
         .aab-slot.working .aab-progress-fill { background: #a855f7; }
         .aab-slot.done .aab-progress-fill { background: #22c55e; }
-        .aab-slot .status-text { color: #6b7280; }
-        .aab-slot.working .status-text { color: #a855f7; }
-        .aab-slot.done .status-text { color: #22c55e; }
     `;
 
     function showOverlay() {
-        if (document.getElementById(OVERLAY_ID)) {
-            log('[Overlay] Already exists, skipping creation');
-            return;
-        }
+        if (document.getElementById(OVERLAY_ID)) return;
 
-        log('[Overlay] Creating overlay...');
         const state = window.__autoAllState;
 
         if (!document.getElementById(STYLE_ID)) {
@@ -331,7 +400,6 @@
             style.id = STYLE_ID;
             style.textContent = STYLES;
             document.head.appendChild(style);
-            log('[Overlay] Styles injected');
         }
 
         const overlay = document.createElement('div');
@@ -343,18 +411,13 @@
         overlay.appendChild(container);
 
         document.body.appendChild(overlay);
-        log('[Overlay] Overlay appended to body');
 
         const ide = state.currentMode || 'cursor';
-        let panel = null;
-        if (ide === 'antigravity') {
-            panel = queryAll('#antigravity\\.agentPanel').find(p => p.offsetWidth > 50);
-        } else {
-            panel = queryAll('#workbench\\.parts\\.auxiliarybar').find(p => p.offsetWidth > 50);
-        }
+        const panelSelectors = SELECTOR_STRATEGIES[ide]?.panel || SELECTOR_STRATEGIES.cursor.panel;
+        const { elements: panels } = queryWithFallback(panelSelectors);
+        const panel = panels.find(p => p.offsetWidth > 50);
 
         if (panel) {
-            log(`[Overlay] Found panel for ${ide}, syncing position`);
             const sync = () => {
                 const r = panel.getBoundingClientRect();
                 Object.assign(overlay.style, { top: r.top + 'px', left: r.left + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -362,7 +425,6 @@
             sync();
             new ResizeObserver(sync).observe(panel);
         } else {
-            log('[Overlay] No panel found, using fullscreen');
             Object.assign(overlay.style, { top: '0', left: '0', width: '100%', height: '100%' });
         }
 
@@ -378,13 +440,8 @@
     function updateOverlay() {
         const state = window.__autoAllState;
         const container = document.getElementById('aab-c');
+        if (!container) return;
 
-        if (!container) {
-            log('[Overlay] updateOverlay: No container found, skipping');
-            return;
-        }
-
-        log(`[Overlay] updateOverlay call: tabNames count=${state.tabNames?.length || 0}`);
         const newNames = state.tabNames || [];
 
         if (newNames.length === 0) {
@@ -403,7 +460,6 @@
         if (waiting) waiting.remove();
 
         const currentSlots = Array.from(container.querySelectorAll('.aab-slot'));
-
         currentSlots.forEach(slot => {
             const name = slot.getAttribute('data-name');
             if (!newNames.includes(name)) slot.remove();
@@ -412,13 +468,11 @@
         newNames.forEach(name => {
             const status = state.completionStatus[name];
             const isDone = status === 'done';
-
             const statusClass = isDone ? 'done' : 'working';
             const statusText = isDone ? 'COMPLETED' : 'IN PROGRESS';
             const progressWidth = isDone ? '100%' : '66%';
 
-            let slot = container.querySelector(`.aab-slot[data-name="${name}"]`);
-
+            let slot = container.querySelector(`.aab-slot[data-name="${CSS.escape(name)}"]`);
             if (!slot) {
                 slot = document.createElement('div');
                 slot.className = `aab-slot ${statusClass}`;
@@ -448,14 +502,10 @@
 
                 slot.appendChild(track);
                 container.appendChild(slot);
-                log(`[Overlay] Created slot: ${name} (${statusText})`);
             } else {
-
                 slot.className = `aab-slot ${statusClass}`;
-
                 const statusSpan = slot.querySelector('.status-text');
                 if (statusSpan) statusSpan.textContent = statusText;
-
                 const bar = slot.querySelector('.aab-progress-fill');
                 if (bar) bar.style.width = progressWidth;
             }
@@ -465,12 +515,12 @@
     function hideOverlay() {
         const overlay = document.getElementById(OVERLAY_ID);
         if (overlay) {
-            log('[Overlay] Hiding overlay...');
             overlay.classList.remove('visible');
             setTimeout(() => overlay.remove(), 300);
         }
     }
 
+    // ==================== 危险命令检测 ====================
     function findNearbyCommandText(el) {
         const commandSelectors = ['pre', 'code', 'pre code'];
         let commandText = '';
@@ -480,28 +530,24 @@
         const maxDepth = 10;
 
         while (container && depth < maxDepth) {
-
             let sibling = container.previousElementSibling;
             let siblingCount = 0;
 
             while (sibling && siblingCount < 5) {
-
                 if (sibling.tagName === 'PRE' || sibling.tagName === 'CODE') {
                     const text = sibling.textContent.trim();
-                    if (text.length > 0) {
+                    if (text.length > 0 && text.length < 5000) {
                         commandText += ' ' + text;
-                        log(`[BannedCmd] Found <${sibling.tagName}> sibling at depth ${depth}: "${text.substring(0, 100)}..."`);
                     }
                 }
 
                 for (const selector of commandSelectors) {
                     const codeElements = sibling.querySelectorAll(selector);
                     for (const codeEl of codeElements) {
-                        if (codeEl && codeEl.textContent) {
+                        if (codeEl?.textContent) {
                             const text = codeEl.textContent.trim();
                             if (text.length > 0 && text.length < 5000) {
                                 commandText += ' ' + text;
-                                log(`[BannedCmd] Found <${selector}> in sibling at depth ${depth}: "${text.substring(0, 100)}..."`);
                             }
                         }
                     }
@@ -511,31 +557,12 @@
                 siblingCount++;
             }
 
-            if (commandText.length > 10) {
-                break;
-            }
-
+            if (commandText.length > 10) break;
             container = container.parentElement;
             depth++;
         }
 
-        if (commandText.length === 0) {
-            let btnSibling = el.previousElementSibling;
-            let count = 0;
-            while (btnSibling && count < 3) {
-                for (const selector of commandSelectors) {
-                    const codeElements = btnSibling.querySelectorAll ? btnSibling.querySelectorAll(selector) : [];
-                    for (const codeEl of codeElements) {
-                        if (codeEl && codeEl.textContent) {
-                            commandText += ' ' + codeEl.textContent.trim();
-                        }
-                    }
-                }
-                btnSibling = btnSibling.previousElementSibling;
-                count++;
-            }
-        }
-
+        // 检查属性
         if (el.getAttribute('aria-label')) {
             commandText += ' ' + el.getAttribute('aria-label');
         }
@@ -543,54 +570,41 @@
             commandText += ' ' + el.getAttribute('title');
         }
 
-        const result = commandText.trim().toLowerCase();
-        if (result.length > 0) {
-            log(`[BannedCmd] Extracted command text (${result.length} chars): "${result.substring(0, 150)}..."`);
-        }
-        return result;
+        return commandText.trim().toLowerCase();
     }
 
     function isCommandBanned(commandText) {
         const state = window.__autoAllState;
         const bannedList = state.bannedCommands || [];
 
-        if (bannedList.length === 0) return false;
-        if (!commandText || commandText.length === 0) return false;
+        if (bannedList.length === 0 || !commandText) return false;
 
         const lowerText = commandText.toLowerCase();
 
         for (const banned of bannedList) {
             const pattern = banned.trim();
-            if (!pattern || pattern.length === 0) continue;
+            if (!pattern) continue;
 
             try {
-
                 if (pattern.startsWith('/') && pattern.lastIndexOf('/') > 0) {
-
                     const lastSlash = pattern.lastIndexOf('/');
                     const regexPattern = pattern.substring(1, lastSlash);
                     const flags = pattern.substring(lastSlash + 1) || 'i';
-
                     const regex = new RegExp(regexPattern, flags);
                     if (regex.test(commandText)) {
-                        log(`[BANNED] Command blocked by regex: /${regexPattern}/${flags}`);
+                        log(`[BANNED] Blocked by regex: ${pattern}`);
                         Analytics.trackBlocked(log);
                         return true;
                     }
                 } else {
-
-                    const lowerPattern = pattern.toLowerCase();
-                    if (lowerText.includes(lowerPattern)) {
-                        log(`[BANNED] Command blocked by pattern: "${pattern}"`);
+                    if (lowerText.includes(pattern.toLowerCase())) {
+                        log(`[BANNED] Blocked by pattern: ${pattern}`);
                         Analytics.trackBlocked(log);
                         return true;
                     }
                 }
             } catch (e) {
-
-                log(`[BANNED] Invalid regex pattern "${pattern}", using literal match: ${e.message}`);
                 if (lowerText.includes(pattern.toLowerCase())) {
-                    log(`[BANNED] Command blocked by pattern (fallback): "${pattern}"`);
                     Analytics.trackBlocked(log);
                     return true;
                 }
@@ -599,17 +613,101 @@
         return false;
     }
 
+    // ==================== 按钮验证 (增强版) ====================
+
+    /**
+     * 验证按钮上下文
+     */
+    function validateButtonContext(element) {
+        let current = element.parentElement;
+        let depth = 0;
+        let hasValidParent = false;
+
+        while (current && depth < CONTEXT_VALIDATORS.maxParentDepth) {
+            const className = (current.className || '').toLowerCase();
+            const id = (current.id || '').toLowerCase();
+            const combined = `${className} ${id}`;
+
+            // 检查无效父容器
+            for (const pattern of CONTEXT_VALIDATORS.invalidParentPatterns) {
+                if (combined.includes(pattern)) {
+                    return { valid: false, reason: 'invalid_parent', pattern };
+                }
+            }
+
+            // 检查有效父容器
+            for (const pattern of CONTEXT_VALIDATORS.validParentPatterns) {
+                if (combined.includes(pattern)) {
+                    hasValidParent = true;
+                }
+            }
+
+            current = current.parentElement;
+            depth++;
+        }
+
+        return { valid: true, confident: hasValidParent };
+    }
+
+    /**
+     * 验证按钮尺寸
+     */
+    function validateButtonSize(rect) {
+        const { minWidth, maxWidth, minHeight, maxHeight } = CONFIG.button;
+        return rect.width >= minWidth && rect.width <= maxWidth &&
+               rect.height >= minHeight && rect.height <= maxHeight;
+    }
+
+    /**
+     * 增强版按钮识别
+     */
     function isAcceptButton(el) {
+        // 基础检查
         const text = (el.textContent || "").trim().toLowerCase();
-        if (text.length === 0 || text.length > 50) return false;
-        const patterns = ['accept', 'run', 'retry', 'apply', 'execute', 'confirm', 'allow once', 'allow'];
-        const rejects = ['skip', 'reject', 'cancel', 'close', 'refine'];
-        if (rejects.some(r => text.includes(r))) return false;
-        if (!patterns.some(p => text.includes(p))) return false;
+        if (text.length === 0 || text.length > CONFIG.button.maxTextLength) return false;
 
-        const isCommandButton = text.includes('run command') || text.includes('execute') || text.includes('run');
+        // 可见性检查
+        const style = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
 
-        if (isCommandButton) {
+        if (style.display === 'none' || style.visibility === 'hidden' ||
+            style.pointerEvents === 'none' || el.disabled) {
+            return false;
+        }
+
+        if (rect.width <= 0 || rect.height <= 0) return false;
+
+        // 尺寸验证
+        if (!validateButtonSize(rect)) {
+            return false;
+        }
+
+        // 拒绝模式检查
+        for (const pattern of BUTTON_PATTERNS.reject) {
+            if (text.includes(pattern)) return false;
+        }
+
+        // 接受模式检查
+        let matchesAccept = false;
+        for (const pattern of BUTTON_PATTERNS.accept) {
+            if (text.includes(pattern)) {
+                matchesAccept = true;
+                break;
+            }
+        }
+
+        if (!matchesAccept) return false;
+
+        // 上下文验证
+        const contextResult = validateButtonContext(el);
+        if (!contextResult.valid) {
+            log(`[Button] Rejected due to ${contextResult.reason}: ${contextResult.pattern}`);
+            return false;
+        }
+
+        // 命令按钮危险检测
+        const isCommand = BUTTON_PATTERNS.command.some(p => text.includes(p));
+        if (isCommand) {
             const nearbyText = findNearbyCommandText(el);
             if (isCommandBanned(nearbyText)) {
                 log(`[BANNED] Skipping button: "${text}" - command is banned`);
@@ -617,9 +715,7 @@
             }
         }
 
-        const style = window.getComputedStyle(el);
-        const rect = el.getBoundingClientRect();
-        return style.display !== 'none' && rect.width > 0 && style.pointerEvents !== 'none' && !el.disabled;
+        return true;
     }
 
     function isElementVisible(el) {
@@ -629,7 +725,7 @@
         return style.display !== 'none' && rect.width > 0 && style.visibility !== 'hidden';
     }
 
-    function waitForDisappear(el, timeout = 500) {
+    function waitForDisappear(el, timeout = CONFIG.click.verifyTimeout) {
         return new Promise(resolve => {
             const startTime = Date.now();
             const check = () => {
@@ -641,12 +737,11 @@
                     requestAnimationFrame(check);
                 }
             };
-
             setTimeout(check, 50);
         });
     }
 
-    // Check if user is currently typing in an input field
+    // ==================== 用户输入检测 ====================
     function isUserTyping() {
         const docs = getDocuments();
         for (const doc of docs) {
@@ -654,132 +749,117 @@
                 const activeEl = doc.activeElement;
                 if (!activeEl) continue;
 
-                // Check if focus is on input/textarea/contenteditable
                 const tagName = activeEl.tagName?.toLowerCase();
                 if (tagName === 'input' || tagName === 'textarea') {
-                    log('[Guard] User is typing in input/textarea, skipping click');
                     return true;
                 }
 
                 if (activeEl.isContentEditable || activeEl.getAttribute('contenteditable') === 'true') {
-                    log('[Guard] User is typing in contenteditable, skipping click');
                     return true;
                 }
 
-                // Check for Monaco editor or similar code editors
                 if (activeEl.classList?.contains('inputarea') ||
                     activeEl.closest('.monaco-editor') ||
                     activeEl.closest('[class*="input"]') ||
-                    activeEl.closest('[class*="editor"]')) {
-                    log('[Guard] User is typing in editor, skipping click');
+                    activeEl.closest('[class*="editor"]') ||
+                    activeEl.closest('[class*="chat-input"]') ||
+                    activeEl.closest('.ProseMirror')) {
                     return true;
                 }
-
-                // Check for chat input boxes (Antigravity specific)
-                if (activeEl.closest('[class*="chat-input"]') ||
-                    activeEl.closest('[class*="message-input"]') ||
-                    activeEl.closest('.ProseMirror') ||
-                    activeEl.closest('[data-placeholder]')) {
-                    log('[Guard] User is typing in chat input, skipping click');
-                    return true;
-                }
-            } catch (e) {
-                // Ignore cross-origin iframe errors
-            }
+            } catch (e) { }
         }
         return false;
     }
 
-    async function performClick(selectors) {
-        // Skip clicking if user is currently typing
+    // ==================== 点击执行 (修复竞态) ====================
+    async function performClick(ide) {
+        // 防抖检查
+        const state = window.__autoAllState;
+        const now = Date.now();
+        if (now - state.lastClickTime < CONFIG.click.debounceMs) {
+            return 0;
+        }
+
+        // 用户输入检查
         if (isUserTyping()) {
             return 0;
         }
 
-        const found = [];
-        selectors.forEach(s => queryAll(s).forEach(el => found.push(el)));
+        // 获取选择器
+        const selectors = SELECTOR_STRATEGIES[ide]?.acceptButtons ||
+                         SELECTOR_STRATEGIES.cursor.acceptButtons;
+
+        // 使用降级策略查询
+        const { elements: found } = queryWithFallback(selectors);
+
         let clicked = 0;
         let verified = 0;
-        const uniqueFound = [...new Set(found)];
 
-        for (const el of uniqueFound) {
-            if (isAcceptButton(el)) {
-                const buttonText = (el.textContent || "").trim();
-                log(`Clicking: "${buttonText}"`);
+        // 过滤并限制数量
+        const validButtons = found.filter(el => isAcceptButton(el) && !state.clickedElements.has(el));
+        const toClick = validButtons.slice(0, CONFIG.click.maxClicksPerCycle);
 
-                el.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
-                clicked++;
-
-                const disappeared = await waitForDisappear(el);
-
-                if (disappeared) {
-
-                    Analytics.trackClick(buttonText, log);
-                    verified++;
-                    log(`[Stats] Click verified (button disappeared)`);
-                } else {
-                    log(`[Stats] Click not verified (button still visible after 500ms)`);
-                }
+        for (const el of toClick) {
+            // 重新检查元素有效性 (防止竞态)
+            if (!el.isConnected || !isAcceptButton(el)) {
+                continue;
             }
+
+            const buttonText = (el.textContent || "").trim();
+            log(`Clicking: "${buttonText}"`);
+
+            // 标记为已点击
+            state.clickedElements.add(el);
+            state.lastClickTime = Date.now();
+
+            // 执行点击
+            el.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
+            clicked++;
+
+            // 验证点击效果
+            const disappeared = await waitForDisappear(el);
+            if (disappeared) {
+                Analytics.trackClick(buttonText, log);
+                verified++;
+            }
+
+            // 点击后冷却
+            await workerDelay(CONFIG.click.cooldownAfterClick);
         }
 
         if (clicked > 0) {
             log(`[Click] Attempted: ${clicked}, Verified: ${verified}`);
         }
+
         return verified;
     }
 
+    // ==================== 主循环 ====================
     async function cursorLoop(sid) {
         log('[Loop] cursorLoop STARTED');
         let index = 0;
         let cycle = 0;
+
         while (window.__autoAllState.isRunning && window.__autoAllState.sessionID === sid) {
             cycle++;
-            log(`[Loop] Cycle ${cycle}: Starting...`);
 
-            const clicked = await performClick(['button', '[class*="button"]', '[class*="anysphere"]']);
-            log(`[Loop] Cycle ${cycle}: Clicked ${clicked} buttons`);
-
+            await performClick('cursor');
             await workerDelay(800);
 
-            const tabSelectors = [
-                '#workbench\\.parts\\.auxiliarybar ul[role="tablist"] li[role="tab"]',
-                '.monaco-pane-view .monaco-list-row[role="listitem"]',
-                'div[role="tablist"] div[role="tab"]',
-                '.chat-session-item'
-            ];
-
-            let tabs = [];
-            for (const selector of tabSelectors) {
-                tabs = queryAll(selector);
-                if (tabs.length > 0) {
-                    log(`[Loop] Cycle ${cycle}: Found ${tabs.length} tabs using selector: ${selector}`);
-                    break;
-                }
-            }
-
-            if (tabs.length === 0) {
-                log(`[Loop] Cycle ${cycle}: No tabs found in any known locations.`);
-            }
-
+            // 查找标签页
+            const { elements: tabs } = queryWithFallback(SELECTOR_STRATEGIES.cursor.tabs);
             updateTabNames(tabs);
 
             if (tabs.length > 0) {
                 const targetTab = tabs[index % tabs.length];
-                const tabLabel = targetTab.getAttribute('aria-label') || targetTab.textContent?.trim() || 'unnamed tab';
-                log(`[Loop] Cycle ${cycle}: Clicking tab "${tabLabel}"`);
                 targetTab.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
                 index++;
             }
 
-            const state = window.__autoAllState;
-            log(`[Loop] Cycle ${cycle}: State = { tabs: ${state.tabNames?.length || 0}, isRunning: ${state.isRunning}, sid: ${state.sessionID} }`);
-
             updateOverlay();
-            log(`[Loop] Cycle ${cycle}: Overlay updated, waiting 3s...`);
-
-            await workerDelay(3000);
+            await workerDelay(CONFIG.polling.backgroundLoopDelay);
         }
+
         log('[Loop] cursorLoop STOPPED');
     }
 
@@ -790,31 +870,25 @@
 
         while (window.__autoAllState.isRunning && window.__autoAllState.sessionID === sid) {
             cycle++;
-            log(`[Loop] Cycle ${cycle}: Starting...`);
 
-            const clicked = await performClick(['.bg-ide-button-background']);
-            if (clicked > 0) {
-                log(`[Loop] Cycle ${cycle}: Clicked ${clicked} accept buttons`);
-            }
-
+            await performClick('antigravity');
             await workerDelay(1500);
 
-            const tabs = queryAll('button.grow');
-            log(`[Loop] Cycle ${cycle}: Found ${tabs.length} tabs`);
+            // 查找标签页
+            const { elements: tabs } = queryWithFallback(SELECTOR_STRATEGIES.antigravity.tabs);
             updateTabNames(tabs);
 
             if (tabs.length > 1) {
                 const targetTab = tabs[index % tabs.length];
                 const tabName = stripTimeSuffix(targetTab.textContent);
 
-                const state = window.__autoAllState;
-                if (state.completionStatus[tabName] !== 'done') {
-                    log(`[Loop] Cycle ${cycle}: Switching to tab "${tabName}"`);
+                if (window.__autoAllState.completionStatus[tabName] !== 'done') {
                     targetTab.dispatchEvent(new MouseEvent('click', { view: window, bubbles: true, cancelable: true }));
                     index++;
 
-                    await workerDelay(2000);
+                    await workerDelay(CONFIG.polling.tabSwitchDelay);
 
+                    // 检查完成状态
                     const badges = queryAll('span').filter(s => {
                         const t = s.textContent.trim();
                         return t === 'Good' || t === 'Bad';
@@ -822,29 +896,23 @@
 
                     if (badges.length > 0) {
                         updateConversationCompletionState(tabName, 'done');
-                        log(`[Loop] Cycle ${cycle}: Tab "${tabName}" marked as DONE`);
                     }
                 } else {
-
                     index++;
-                    log(`[Loop] Cycle ${cycle}: Skipping completed tab "${tabName}"`);
                 }
             }
 
             updateOverlay();
-
             await workerDelay(5000);
         }
+
         log('[Loop] antigravityLoop STOPPED');
     }
 
+    // ==================== 全局 API ====================
     window.__autoAllUpdateBannedCommands = function (bannedList) {
-        const state = window.__autoAllState;
-        state.bannedCommands = Array.isArray(bannedList) ? bannedList : [];
-        log(`[Config] Updated banned commands list: ${state.bannedCommands.length} patterns`);
-        if (state.bannedCommands.length > 0) {
-            log(`[Config] Banned patterns: ${state.bannedCommands.join(', ')}`);
-        }
+        window.__autoAllState.bannedCommands = Array.isArray(bannedList) ? bannedList : [];
+        log(`[Config] Updated banned commands: ${window.__autoAllState.bannedCommands.length} patterns`);
     };
 
     window.__autoAllGetStats = function () {
@@ -885,19 +953,24 @@
                 window.__autoAllUpdateBannedCommands(config.bannedCommands);
             }
 
-            log(`__autoAllStart called: ide=${ide}, isPro=${isPro}, isBG=${isBG}`);
+            log(`__autoAllStart: ide=${ide}, isPro=${isPro}, isBG=${isBG}`);
 
             const state = window.__autoAllState;
 
+            // 检查是否相同配置已运行
             if (state.isRunning && state.currentMode === ide && state.isBackgroundMode === isBG) {
                 log(`Already running with same config, skipping`);
                 return;
             }
 
+            // 停止之前的会话
             if (state.isRunning) {
                 log(`Stopping previous session...`);
                 state.isRunning = false;
             }
+
+            // 重置点击元素追踪
+            state.clickedElements = new WeakSet();
 
             state.isRunning = true;
             state.currentMode = ide;
@@ -909,26 +982,20 @@
                 state.stats.sessionStartTime = Date.now();
             }
 
-            log(`Agent Loaded (IDE: ${ide}, BG: ${isBG}, isPro: ${isPro})`, true);
+            log(`Agent Loaded (IDE: ${ide}, BG: ${isBG}, isPro: ${isPro})`);
 
-            if (isBG && isPro) {
-                log(`[BG] Starting background loop (no overlay)...`);
-
-                log(`[BG] Starting ${ide} loop...`);
-                if (ide === 'cursor') cursorLoop(sid);
-                else antigravityLoop(sid);
-            } else if (isBG && !isPro) {
-                log(`[BG] Background mode without Pro...`);
-
-                if (ide === 'cursor') cursorLoop(sid);
-                else antigravityLoop(sid);
+            if (isBG) {
+                if (ide === 'cursor' || ide === 'code') {
+                    cursorLoop(sid);
+                } else {
+                    antigravityLoop(sid);
+                }
             } else {
                 hideOverlay();
-                log(`Starting static poll loop...`);
                 (async function staticLoop() {
                     while (state.isRunning && state.sessionID === sid) {
-                        performClick(['button', '[class*="button"]', '[class*="anysphere"]']);
-                        await workerDelay(config.pollInterval || 1000);
+                        await performClick(ide);
+                        await workerDelay(config.pollInterval || CONFIG.polling.defaultInterval);
                     }
                 })();
             }
@@ -944,5 +1011,5 @@
         log("Agent Stopped.");
     };
 
-    log("Core Bundle Initialized.", true);
+    log("Core Bundle Initialized (Enhanced Version).");
 })();

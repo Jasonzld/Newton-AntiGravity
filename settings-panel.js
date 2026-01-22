@@ -18,7 +18,7 @@ class SettingsPanel {
 
         const panel = vscode.window.createWebviewPanel(
             SettingsPanel.viewType,
-            mode === 'prompt' ? 'auto-all-Antigravity' : 'auto-all-Antigravity Settings',
+            mode === 'prompt' ? 'Newton-AntiGravity' : 'Newton-AntiGravity Settings',
             column || vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -123,7 +123,7 @@ class SettingsPanel {
 
     updateMode(mode) {
         this.mode = mode;
-        this.panel.title = mode === 'prompt' ? 'auto-all-Antigravity Agent' : 'auto-all-Antigravity Settings';
+        this.panel.title = mode === 'prompt' ? 'Newton-AntiGravity' : 'Newton-AntiGravity Settings';
         this.update();
     }
 
@@ -522,9 +522,9 @@ class SettingsPanel {
         <body>
             <div class="container">
                 <div class="header">
-                    <h1>auto-all-Antigravity</h1>
-                    <div class="subtitle">Multi-agent automation for AntiGravity</div>
-                    <div class="pro-badge">✨ All Features Unlocked</div>
+                    <h1>Newton-AntiGravity</h1>
+                    <div class="subtitle">Multi-agent automation with enhanced CDP resilience</div>
+                    <div class="pro-badge">✨ v2.0 • All Features Unlocked</div>
                 </div>
 
                 <!-- All Pro features enabled -->
@@ -589,11 +589,11 @@ class SettingsPanel {
 
                 <div class="footer">
                     <div style="display: flex; justify-content: center; gap: 32px; margin-bottom: 14px;">
-                        <a href="https://ko-fi.com/ai_dev_2024" class="footer-link">☕ Support Development</a>
-                        <a href="https://github.com/ai-dev-2024/AUTO-ALL-AntiGravity" class="footer-link">GitHub</a>
+                        <a href="https://github.com/Jasonzld/Newton-AntiGravity" class="footer-link">GitHub</a>
+                        <a href="https://github.com/Jasonzld/Newton-AntiGravity/issues" class="footer-link">Report Issue</a>
                     </div>
                     <div class="footer-brand">
-                        Open Source • All Features Free • Made with ❤️
+                        Based on AUTO-ALL-AntiGravity by ai-dev-2024 • Open Source • MIT License
                     </div>
                 </div>
             </div>

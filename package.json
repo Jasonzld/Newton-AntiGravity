@@ -1,26 +1,46 @@
 {
-    "name": "auto-all-antigravity",
-    "displayName": "auto-all-Antigravity",
-    "description": "Unleash fully autonomous AI agents. Auto-accept file edits, terminal commands, and recovery prompts with zero interruptions.",
-    "version": "1.0.16",
+    "name": "newton-antigravity",
+    "displayName": "Newton-AntiGravity",
+    "description": "Unleash fully autonomous AI agents. Auto-accept file edits, terminal commands, and recovery prompts with zero interruptions. Enhanced with CDP reconnection, parallel scanning, and robust error handling.",
+    "version": "2.0.0",
     "publisher": "Jasonzld",
     "icon": "media/icon.png",
+    "license": "MIT",
     "repository": {
         "type": "git",
-        "url": "https://github.com/Jasonzld/AUTO-ALL-AntiGravity"
+        "url": "https://github.com/Jasonzld/Newton-AntiGravity"
+    },
+    "homepage": "https://github.com/Jasonzld/Newton-AntiGravity#readme",
+    "bugs": {
+        "url": "https://github.com/Jasonzld/Newton-AntiGravity/issues"
     },
     "author": {
         "name": "Jasonzld",
         "url": "https://github.com/Jasonzld"
     },
+    "contributors": [
+        {
+            "name": "ai-dev-2024",
+            "url": "https://github.com/ai-dev-2024",
+            "note": "Original AUTO-ALL-AntiGravity author"
+        },
+        {
+            "name": "MunKhin",
+            "url": "https://github.com/Munkhin",
+            "note": "Original auto-accept-agent author"
+        }
+    ],
     "categories": [
         "Machine Learning",
         "Other"
     ],
     "keywords": [
+        "newton",
         "antigravity",
         "ai",
-        "auto-all"
+        "auto-all",
+        "automation",
+        "cdp"
     ],
     "scripts": {
         "test": "node test/integration-test.js",
@@ -39,19 +59,19 @@
         "commands": [
             {
                 "command": "auto-all.toggle",
-                "title": "auto-all-Antigravity: Toggle ON/OFF"
+                "title": "Newton-AntiGravity: Toggle ON/OFF"
             },
             {
                 "command": "auto-all.cycleState",
-                "title": "auto-all-Antigravity: Cycle State (OFF → Single → Multi)"
+                "title": "Newton-AntiGravity: Cycle State (OFF → Single → Multi)"
             },
             {
                 "command": "auto-all.toggleBackground",
-                "title": "auto-all-Antigravity: Toggle Multi-Tab Mode"
+                "title": "Newton-AntiGravity: Toggle Multi-Tab Mode"
             },
             {
                 "command": "auto-all.openSettings",
-                "title": "auto-all-Antigravity: Settings"
+                "title": "Newton-AntiGravity: Settings"
             }
         ]
     },
